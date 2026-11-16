@@ -1,5 +1,7 @@
 from __future__ import annotations
+import functools
 import os
+import threading
 import time
 import multiprocessing
 from multiprocessing import shared_memory
@@ -22,6 +24,17 @@ from .model_tp_cuda import (
 )
 
 cleanupper = Cleanupper()
+
+
+def _serialized(method):
+    """Serialize the job- and staging-ring bookkeeping. One host serves every offloaded layer,
+    so with pipelined prefill the stage threads of different devices submit to the same ring;
+    the worker itself is asynchronous and still runs the jobs concurrently"""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 """
 Persistent-worker handoff for CPU-offloaded MoE experts, following the native TP backend's
@@ -1110,6 +1123,7 @@ class MoeCpuHost:
 
     def __init__(self, config):
         self.config = config
+        self.lock = threading.RLock()
         self.model_dir = config.directory
         self.specs = []
         self.by_key = {}
@@ -1607,6 +1621,7 @@ class MoeCpuHost:
             raise RuntimeError("CPU MoE worker timed out (abort flag set)")
         self.v_pass_wake[0] += 1
 
+    @_serialized
     def submit(self, layer_idx, y, selected_experts, routing_weights):
         """
         Enqueue the routed-expert computation for one offloaded layer onto the current CUDA
@@ -1643,6 +1658,7 @@ class MoeCpuHost:
                 self._collect_compute(jobs, out, rtmp, h)
         return out
 
+    @_serialized
     def submit_issue(self, layer_idx, y, selected_experts, routing_weights):
         """
         Two-phase submit for the per-layer expert split: stage this layer's inputs and publish
@@ -1657,6 +1673,7 @@ class MoeCpuHost:
             jobs, rtmp = self._issue_compute(layer_idx, y, selected_experts, routing_weights, spec, out, h)
         return (jobs, rtmp, out, h, y.device)
 
+    @_serialized
     def submit_collect(self, handle):
         """Enqueue the deferred flag waits and readbacks; returns the (asynchronously
         filled) output tensor. Never synchronizes the host."""
@@ -1665,6 +1682,7 @@ class MoeCpuHost:
             self._collect_compute(jobs, out, rtmp, h)
         return out
 
+    @_serialized
     def submit_issue_fused(self, layer_idx, y, selected_experts, routing_weights,
                            split_map, split_hist, first_cpu):
         """
@@ -1713,6 +1731,7 @@ class MoeCpuHost:
         self.slot_last_seq[slot_idx] = seq
         return (seq, slot_idx, rows, h_, spec["ho"], dev, counts)
 
+    @_serialized
     def submit_collect_fused(self, handle, final_2d):
         """Fold the worker's partial into final_2d (rows, h) in place, straight from the
         pinned slot, or, for a job the issue kernel recorded as empty, do nothing (no
@@ -2764,3 +2783,13 @@ class MoeCpuHost:
         if self._affinity_counted:
             self._affinity_counted = False
             _restore_host_affinity()
+
+
+# Pipelined prefill: the prefill entry points take the host lock too. Wrapped here, not with
+# decorators, to keep this patch off upstream's lines. Since v1.7.x upstream splits a streamed
+# prefill in two calls (begin_prefill / finish_prefill); each takes the lock on its own, so two
+# pipeline stages can interleave between them. NOT re-tested on v1.7.1
+for _name in ("submit_prefill", "begin_prefill", "finish_prefill"):
+    if hasattr(MoeCpuHost, _name):
+        setattr(MoeCpuHost, _name, _serialized(getattr(MoeCpuHost, _name)))
+del _name
