@@ -187,7 +187,8 @@ _WDDM = os.name == "nt" or os.path.exists("/dev/dxg")
 # best value grows with the cost of a worker expert. Lower under WDDM, which runs streams in submission order: each
 # transfer's copies queue ahead of the next draft forward
 _PROMOTE_BUDGET = max(0, int(os.environ.get("EXL3_MOE_CPU_PROMOTE_BUDGET", 3 if _WDDM else 6)))
-_PROMOTE_RATIO = 1.5        # a miss is promoted when its decayed count is this many times the victim's
+# a miss is promoted when its decayed count is this many times the victim's (local patch: EXL3_MOE_CPU_PROMOTE_RATIO)
+_PROMOTE_RATIO = float(os.environ.get("EXL3_MOE_CPU_PROMOTE_RATIO", 1.5))
 _PROMOTE_DECAY = 0.98       # per-step decay of the hit counts
 
 
