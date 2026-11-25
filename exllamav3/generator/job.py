@@ -1682,6 +1682,8 @@ class Job:
                 # Any other drafter that reads the final norm's output needs the same
                 reads_norm = dm is not None and "export_state_norm_keys" in dm.draft_verifier_params
                 to_output = reads_norm or gen.mtp_draft and (dm is None or not dm.caps.get("draft_uses_target_cache"))
+                # So does a DFlash-type drafter whose encoder takes the final normalized state as a feature
+                to_output = to_output or (dm is not None and dm.caps.get("prefill_to_output", False))
                 if to_output:
                     params["last_tokens_only"] = 1
                 then = None
