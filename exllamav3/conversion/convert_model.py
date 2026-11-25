@@ -1577,6 +1577,13 @@ def main(args, job_state):
     global state_dtype, state_slot
     state_dtype = model.caps.get("calibration_state_dtype")
     state_slot = model.caps.get("calibration_state_slot")
+    # Local: the loop-aware conversion of upstream PR #609 (a region replay inside this loop) was not carried over
+    # to v1.6.9, whose conversion_schedule covers repeated layers but not the mHC streams between the visits
+    if config.architecture == "SenseNovaLoopForConditionalGeneration":
+        raise NotImplementedError(
+            "SenseNova Loop conversion is not ported to this exllamav3 version; "
+            "use the local-patches-v1.6.7 branch of the fork to convert"
+        )
     schedule = model.conversion_schedule()
     pending_H = load_pending_captures(args, job_state)
     if any(mode == "capture" for _, _, mode in schedule):
