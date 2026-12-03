@@ -59,10 +59,7 @@ The settings for this system are in the TabbyAPI configuration and start script.
 > [!NOTE]
 > **From `v1.6.8`, upstream ExLlamaV3 has this function.** Upstream does the promote decisions after the pass is in the queue of the GPU, and `EXL3_MOE_CPU_PROMOTE_BUDGET` is an upstream setting. Thus, on `v1.6.9` this patch adds only `EXL3_MOE_CPU_PROMOTE_RATIO`, and `EXL3_MOE_CPU_PROMOTE_LATE` has no effect. The text below describes the patch on `v1.6.7` (branch `local-patches-v1.6.7`) and its test results.
 
-Two more patches of the `v1.6.7` branch are not in this branch, because upstream has their function from `v1.6.8`:
-
-- **`EXL3_MOE_CPU_SPLIT_DRAFT`.** Upstream keeps a draft model or an MTP head fully in VRAM, unless it gets its own split (`--draft_moe_cpu_split`).
-- **Inkling-2-Mini.** Upstream supports Inkling 2 (text, images and the draft head). The port of this fork, with its DSpark draft model, LoopCD and control vectors for each execution step, stays in the branch `local-patches-v1.6.7`.
+One more patch of the `v1.6.7` branch is not in this branch, because upstream has its function from `v1.6.8`: `EXL3_MOE_CPU_SPLIT_DRAFT`. Upstream keeps a draft model or an MTP head fully in VRAM, unless it gets its own split (`--draft_moe_cpu_split`).
 
 #### Overview
 
@@ -220,6 +217,9 @@ These are estimates. They are not tested.
 - The patch does not use a trained correction of the prediction. On a recorded session, a correction increased the part of the CPU experts that the prediction finds from 59% to 69%.
 
 ### Inkling-2-Mini
+
+> [!NOTE]
+> **From `v1.6.8`, upstream ExLlamaV3 supports Inkling 2 itself** (text, images and the draft head). This branch keeps the port of this fork as the default for the architecture, because it is faster on this system and has the functions below. `EXL3_I2_IMPL=upstream` selects the upstream implementation, which is in `exllamav3/architecture/inkling2_loop_upstream.py`. On `v1.6.9` the port is one commit; the branch `local-patches-v1.6.7` has its history. The results in this section are from `v1.6.7`, unless the text gives a different version.
 
 > [!NOTE]
 > Text and image input work, in the Python API and in TabbyAPI, and the MTP head works as a draft model. The port is still being worked on: refer to [Limits](#limits) and [TODO](#todo). Converted models are on Hugging Face: refer to [Published conversions](#published-conversions).
