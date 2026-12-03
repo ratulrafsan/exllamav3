@@ -18,7 +18,7 @@ ExLlamaV3 is an inference library for running local LLMs on modern consumer GPUs
 
 ## About this fork
 
-This fork adds local patches to ExLlamaV3. The branch `local-patches` has one commit for each patch. The commits are on top of the release tag `v1.6.7`. The patches are not part of upstream ExLlamaV3, and upstream does not support them.
+This fork adds local patches to ExLlamaV3. The branch `local-patches` has one commit for each patch. The commits are on top of the release tag `v1.6.9`. The branch `local-patches-v1.6.7` has the earlier state, on top of `v1.6.7`. The patches are not part of upstream ExLlamaV3, and upstream does not support them.
 
 > [!IMPORTANT]
 > **This fork is for one unusual hardware combination.** I tune the patches for my hardware only, with one model: Qwen3.8-Flash-Next, 4.05 bpw EXL3. I do not test other hardware or other models. The patches can be slower or not work on your system. Your results can be different (YMMV).
@@ -45,17 +45,24 @@ The settings for this system are in the TabbyAPI configuration and start script.
 
 | Patch | Function |
 |---|---|
-| `EXL3_MOE_CPU_SPLIT_DRAFT` | Keeps the MTP layer fully in VRAM when the CPU expert split is on. |
 | Expert placement | Saves the dynamic CPU-MoE expert placement to a file. Loads the placement at the next start. |
 | Prefill pipeline | Adds engram lookahead, resident-first expert order, stream-ahead and an optional last-page merge. Each item has an `EXL3_*` switch. |
 | Control vectors | Applies llama.cpp control vectors to the residual stream. Refer to [Control vectors](#control-vectors). Inkling-2-Mini has its own reader: refer to [Control vector for Inkling-2](#control-vector-for-inkling-2). |
 | Pipelined prefill with CPU experts | Lets the two GPUs work on different prefill chunks when the CPU expert split is on. This is a port of [a commit by Auryn Macmillan](https://github.com/auryn-macmillan/exllamav3/commit/b38de78bd0376fcdc4f92344ed405800ac8374b6). The port also adds a lock to the n-gram row table. Prefill of prompts longer than one chunk is approximately 10% faster. `EXL3_PIPELINED_PREFILL=0` turns it off. |
-| Late promote hook | Moves the promote-on-miss step off the critical path of decode and makes its budget a setting. Decode is approximately 17% faster on this system. Refer to [Late promote hook](#late-promote-hook). |
+| Promote ratio | `EXL3_MOE_CPU_PROMOTE_RATIO` sets the ratio of promote-on-miss. The late promote hook of the `v1.6.7` branch is not necessary from `v1.6.8`. Refer to [Late promote hook](#late-promote-hook). |
 | Expert lookahead (experimental, off by default) | Predicts the experts of the next split layer and copies them from RAM to VRAM before the layer needs them. It needs a source build of the extension. On this system it makes decode slower. Refer to [Expert lookahead](#expert-lookahead). |
 | Inkling-2-Mini (work in progress) | Adds the looped Inkling-2 model (text and image input): load from the source checkpoint or from an EXL3 conversion of its experts, cache, generator, CUDA-graph decode and decode kernels. It needs a source build of the extension for full speed, and TabbyAPI needs the patch `util/inkling2/tabbyapi_inkling2.patch`. It also has LoopCD decoding and a reader for control vectors with one direction for each layer application; both are off by default. Refer to [Inkling-2-Mini](#inkling-2-mini). |
 | SenseNova Loop | Adds the looped SenseNova-Loop-9B model (text and image input) and its MTP head as a draft model. This is a port of [upstream pull request #609](https://github.com/turboderp-org/exllamav3/pull/609) and of the branch `sensenova-loop-mtp`, both by [Maxrio9](https://github.com/Maxrio9). Refer to [SenseNova Loop](#sensenova-loop). |
 
 ### Late promote hook
+
+> [!NOTE]
+> **From `v1.6.8`, upstream ExLlamaV3 has this function.** Upstream does the promote decisions after the pass is in the queue of the GPU, and `EXL3_MOE_CPU_PROMOTE_BUDGET` is an upstream setting. Thus, on `v1.6.9` this patch adds only `EXL3_MOE_CPU_PROMOTE_RATIO`, and `EXL3_MOE_CPU_PROMOTE_LATE` has no effect. The text below describes the patch on `v1.6.7` (branch `local-patches-v1.6.7`) and its test results.
+
+Two more patches of the `v1.6.7` branch are not in this branch, because upstream has their function from `v1.6.8`:
+
+- **`EXL3_MOE_CPU_SPLIT_DRAFT`.** Upstream keeps a draft model or an MTP head fully in VRAM, unless it gets its own split (`--draft_moe_cpu_split`).
+- **Inkling-2-Mini.** Upstream supports Inkling 2 (text, images and the draft head). The port of this fork, with its DSpark draft model, LoopCD and control vectors for each execution step, stays in the branch `local-patches-v1.6.7`.
 
 #### Overview
 
@@ -658,7 +665,7 @@ The patch adds the architecture `SenseNovaLoopForConditionalGeneration`:
 - **Vision tower.** The model uses the Qwen 3.5 vision tower without changes.
 - **MTP head.** If the model directory has `mtp.*` tensors, the head is available as the `mtp` component and works as a draft model.
 - **Router kernel.** One Triton program computes the router for a token. `EXL3_LOOP_ROUTER_TRITON=0` selects the plain PyTorch router.
-- **Conversion.** The converter collects calibration statistics from the two visits of each shared layer. It needs one GPU and online calibration.
+- **Conversion.** Not in this branch. From `v1.6.8`, upstream has its own conversion schedule for repeated layers, and the conversion code of the pull request does not fit it. `convert.py` stops with an error for this model. To convert, use the branch `local-patches-v1.6.7`: there the converter collects calibration statistics from the two visits of each shared layer, and needs one GPU and online calibration.
 
 For the design and the validation against the BF16 model, refer to the pull request.
 
