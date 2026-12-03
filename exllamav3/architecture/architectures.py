@@ -1,3 +1,4 @@
+import os
 from .arcee import ArceeModel
 from .afmoe import AfmoeModel
 from .apertus import ApertusModel
@@ -29,8 +30,14 @@ from .gpt_oss import GptOssModel
 from .hcxvisionv2 import HCXVisionV2Model
 from .hy_v3 import HyV3Model
 from .hy_v4_flash import HyV4FlashModel
-from .inkling2_loop import Inkling2LoopModel
 from .hyperclovax import HyperClovaxModel
+# Local patch: Inkling 2 runs on this fork's port (inkling2_loop.py, with the DSpark draft model of inkling2_dspark.py).
+# EXL3_I2_IMPL=upstream selects ExLlamaV3's own implementation (v1.6.8+), kept here as inkling2_loop_upstream.py
+if os.environ.get("EXL3_I2_IMPL", "local") == "upstream":
+    from .inkling2_loop_upstream import Inkling2LoopModel
+else:
+    from .inkling2_loop import Inkling2LoopModel
+from .inkling2_dspark import Inkling2DSparkModel
 from .iquestcoder import IQuestCoderModel
 from .kimi_linear import KimiLinearModel
 from .bailing_hybrid import BailingHybridModel
@@ -111,8 +118,9 @@ ARCHITECTURES = {
         HCXVisionV2Model,
         HyV3Model,
         HyV4FlashModel,
-        Inkling2LoopModel,
         HyperClovaxModel,
+        Inkling2LoopModel,
+        Inkling2DSparkModel,
         IQuestCoderModel,
         LagunaModel,
         Lfm2Model,
