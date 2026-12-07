@@ -18,7 +18,7 @@ ExLlamaV3 is an inference library for running local LLMs on modern consumer GPUs
 
 ## About this fork
 
-This fork adds local patches to ExLlamaV3. The branch `local-patches` has one commit for each patch. The commits are on top of the release tag `v1.6.9`. The branch `local-patches-v1.6.7` has the earlier state, on top of `v1.6.7`. The patches are not part of upstream ExLlamaV3, and upstream does not support them.
+This fork adds local patches to ExLlamaV3. The branch `local-patches` has one commit for each patch. The commits are on top of the release tag `v1.7.1`, which is where upstream's `dev` branch was on 2026-12-08. The branches `local-patches-v1.6.9` and `local-patches-v1.6.7` have the earlier states, on top of those tags. The patches are not part of upstream ExLlamaV3, and upstream does not support them.
 
 > [!IMPORTANT]
 > **This fork is for one unusual hardware combination.** I tune the patches for my hardware only, with one model: Qwen3.8-Flash-Next, 4.05 bpw EXL3. I do not test other hardware or other models. The patches can be slower or not work on your system. Your results can be different (YMMV).
@@ -41,12 +41,14 @@ The constraints of this system are:
 - **The E-cores are slow for the CPU experts.** The CPU expert workers use only the 8 P-cores, with one pinned worker on each core. Workers on E-cores decrease decode from approximately 32 to 19 T/s.
 - **The RAM is 64 GB.** Approximately 23 GB of expert weights stay in RAM. The 39 GB engram table streams from an NVMe disk.
 
+**Qwen4 (`Qwen4-35B-A3B`) needs no patch.** Upstream supports the model and its MTP head from `v1.7.0` (`exllamav3/architecture/qwen4_exp.py`, `qwen4_exp_mtp.py`, by turboderp and the upstream contributors). This branch has that code unchanged, through the rebase onto `v1.7.1`.
+
 The settings for this system are in the TabbyAPI configuration and start script. They are not part of this repository.
 
 | Patch | Function |
 |---|---|
 | Expert placement | Saves the dynamic CPU-MoE expert placement to a file. Loads the placement at the next start. |
-| Prefill pipeline | Adds engram lookahead, resident-first expert order, stream-ahead and an optional last-page merge. Each item has an `EXL3_*` switch. |
+| Prefill pipeline | Adds engram lookahead (`EXL3_NGRAM_LOOKAHEAD`) and an optional last-page merge (`EXL3_PREFILL_MERGE_LAST_PAGE`). On `v1.7.1` the patch no longer has resident-first expert order and stream-ahead: upstream `v1.7.0` rewrote the streamed prefill and does the resident-first order itself (`begin_prefill` / `finish_prefill`, `EXL3_MOE_PREFILL_OVERLAP`). Stream-ahead is not ported to the new code; it is in `local-patches-v1.6.9`. `EXL3_MOE_STREAM_AHEAD*` and `EXL3_MOE_RESIDENT_FIRST` have no effect. |
 | Control vectors | Applies llama.cpp control vectors to the residual stream. Refer to [Control vectors](#control-vectors). Inkling-2-Mini has its own reader: refer to [Control vector for Inkling-2](#control-vector-for-inkling-2). |
 | Pipelined prefill with CPU experts | Lets the two GPUs work on different prefill chunks when the CPU expert split is on. This is a port of [a commit by Auryn Macmillan](https://github.com/auryn-macmillan/exllamav3/commit/b38de78bd0376fcdc4f92344ed405800ac8374b6). The port also adds a lock to the n-gram row table. Prefill of prompts longer than one chunk is approximately 10% faster. `EXL3_PIPELINED_PREFILL=0` turns it off. |
 | Promote ratio | `EXL3_MOE_CPU_PROMOTE_RATIO` sets the ratio of promote-on-miss. The late promote hook of the `v1.6.7` branch is not necessary from `v1.6.8`. Refer to [Late promote hook](#late-promote-hook). |
