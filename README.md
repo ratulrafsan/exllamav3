@@ -41,7 +41,7 @@ The constraints of this system are:
 - **The E-cores are slow for the CPU experts.** The CPU expert workers use only the 8 P-cores, with one pinned worker on each core. Workers on E-cores decrease decode from approximately 32 to 19 T/s.
 - **The RAM is 64 GB.** Approximately 23 GB of expert weights stay in RAM. The 39 GB engram table streams from an NVMe disk.
 
-**Qwen4 (`Qwen4-35B-A3B`) needs no patch.** Upstream supports the model and its MTP head from `v1.7.0` (`exllamav3/architecture/qwen4_exp.py`, `qwen4_exp_mtp.py`, by turboderp and the upstream contributors). This branch has that code unchanged, through the rebase onto `v1.7.1`.
+**Qwen4 (`Qwen4-35B-A3B`) needs no patch.** Upstream supports the model and its MTP head from `v1.7.0` (`exllamav3/architecture/qwen4_exp.py`, `qwen4_exp_mtp.py`, by turboderp and the upstream contributors). This branch has that code unchanged, through the rebase onto `v1.7.1`. Refer to [Qwen4-35B-A3B](#qwen4-35b-a3b).
 
 The settings for this system are in the TabbyAPI configuration and start script. They are not part of this repository.
 
@@ -776,6 +776,54 @@ The scripts are in `util/sensenova_loop/`:
 - **Context.** The longest tested prompt has 109,829 tokens.
 - **DFlash2 draft model not converted.** The draft model runs from its BF16 checkpoint. A quantized version was not tested. Quantized cache modes were not tested.
 - **Control vectors.** The generic control vector patch does not reach the layers in the loop, because these layers have their own forward function.
+
+### Qwen4-35B-A3B
+
+#### Overview
+
+Upstream ExLlamaV3 supports [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and its MTP head from `v1.7.0`. The implementation is by turboderp and the upstream contributors (`exllamav3/architecture/qwen4_exp.py`, `qwen4_exp_mtp.py`). This fork does not change it. This section only records how the model runs on the system in [Hardware and constraints](#hardware-and-constraints).
+
+#### Model
+
+- The conversion is [turboderp/Qwen4-35B-A3B-exl3](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3), branch `6.08bpw_h6_ng8`: 6.08 bpw, head 6 bits, n-gram table 8 bits. 8 bits is the highest n-gram setting of the published conversions.
+- Qwen updated the MTP weights of the source model on 2026-12-07. turboderp updated the conversion on the same day (`mtp6.safetensors` and a new last shard). Thus, you do not have to convert the MTP head yourself. Download the branch again if your copy is from before 2026-12-07.
+
+#### Settings
+
+| Item | Value |
+|---|---|
+| Placement | All weights in VRAM. Autosplit over the 4090 and the 3090. No CPU expert split. |
+| Context | 655,360 tokens (640K), FP16 cache. This is the largest context that loads. 672K and more fail, also with the vision tower in system RAM. |
+| N-gram table | In system RAM (TabbyAPI `ngram_ram: true`, 20.8 GB). |
+| Draft | MTP head, 4 draft tokens, dynamic draft. |
+| Pipelined prefill | Off. Both GPUs at full load at the same time have power-cycled this system. |
+
+#### Test results
+
+Short prompts, greedy, thinking off, 400 output tokens, with TabbyAPI:
+
+| Item | Result |
+|---|---|
+| Decode | 90–230 T/s, most results 165–230 T/s |
+| Accepted draft tokens | 42–71% |
+| Prefill, 5.7K-token prompt | 2,739 T/s |
+
+Long prompts. The test puts two facts into ExLlamaV3 source code, at 10% and at 60% of the prompt, and asks for them:
+
+| Prompt | Prefill | First token | Both facts correct | Peak VRAM (4090 / 3090) |
+|---|---|---|---|---|
+| 503,427 tokens | 4,391 T/s | 115 s | Yes | 23.9 / 23.5 GB |
+| 642,177 tokens | 4,385 T/s | 140 s | Yes | 23.9 / 23.5 GB |
+
+#### Limits
+
+- At 640K context, almost no VRAM is free. Images and more than one request at the same time are not tested at this context.
+- Decode speed at long context is not measured correctly yet: the long-prompt answers were only 42 tokens.
+- Tool calls and images are not tested.
+
+#### Control vector
+
+[msuiche/qwen4-cyber](https://huggingface.co/msuiche/qwen4-cyber) (a GLP file by msuiche) works with the [Control vectors](#control-vectors) patch. Its directions are 8,192 values wide: the 4 hyper-connection streams × 2,048. The patch applies such a direction to the flattened stream stack. Refer to [How the patch works](#how-the-patch-works-3) for the test results.
 
 ### Control vectors
 
